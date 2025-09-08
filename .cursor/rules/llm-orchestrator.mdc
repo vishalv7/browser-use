@@ -1,0 +1,79 @@
+---
+globs: src/orchestrator.py
+---
+# LLM Orchestrator - AI-Driven Automation Planning
+
+The [src/orchestrator.py](mdc:src/orchestrator.py) file implements the core AI planning loop.
+
+## Architecture
+
+### Main Function
+`run_orchestration(page, booking_id, start_url)` - Executes full automation sequence
+
+### LLM Planning Loop
+1. `atk.query_page()` - Get current page state
+2. `step_plan()` - LLM analyzes state and proposes next action
+3. `execute_action()` - Execute the planned action via ATK
+4. Repeat until goal achieved or max steps (20)
+
+## LLM Integration
+
+### System Prompt Strategy
+```
+You are a web automation planner. Propose exactly ONE action from the Action Toolkit 
+in STRICT JSON only (no code fences, no markdown, no prose), with keys: action, args, reason. 
+Prefer Playwright-native targeting: get_by_role, get_by_label, get_by_placeholder, text; 
+avoid CSS unless necessary. NEVER open new tabs. Always remain in the same tab.
+```
+
+### Expected LLM Response Format
+```json
+{
+  "action": "click|fill|goto|wait|assert",
+  "args": {
+    "by": "role|label|placeholder|text|href|css",
+    "value": "target_identifier",
+    "text": "text_to_type" // for fill actions
+  },
+  "reason": "brief explanation"
+}
+```
+
+### Context Provided to LLM
+- Goal: Complete objective description
+- Page snapshot: URL, title, visible elements with attributes
+- Last result: Success/failure of previous action
+
+## Action Execution
+
+### Target Normalization
+- Handles shorthand: `"target": "text=HMM"` → `by='text', value='HMM'`
+- Auto-coercion: fill actions get booking_id as default text
+- Role parsing: `"button:Search"` → `get_by_role('button', name='Search')`
+
+### Error Handling
+- Failed actions trigger LLM replanning (no hardcoded retries)
+- Comprehensive logging: request/response, normalized args, execution results
+- Max 20 steps to prevent infinite loops
+
+## Logging Strategy
+
+Structured logs for debugging:
+- `orchestrator.step_plan.request: goal=...`
+- `orchestrator.step_plan.response: {...}` (first 500 chars)
+- `orchestrator.execute: action=... args=...`
+- `orchestrator.step[N]: url='...' result={...}`
+
+## Integration with ATK
+
+The orchestrator translates LLM plans into ATK function calls:
+- `action='click'` → `atk.click(page, args['by'], args['value'])`
+- `action='fill'` → `atk.fill(page, args['by'], args['value'], args['text'])`
+- `action='goto'` → `atk.goto(page, args['url'])`
+- `action='wait'` → `atk.wait(page, args['state'], args['ms'])`
+- `action='assert'` → `atk.assert_check(page, args['type'], args['value'])`
+
+## Goal Achievement
+- Objective: Navigate seacargotracking → HMM → Track & Trace → enter booking → search → extract
+- Success: LLM reaches tracking results page with voyage/date data
+- Failure: Max steps exceeded or extraction fails

@@ -1,36 +1,15 @@
 from flask import Flask, request, jsonify
 import time
-import random
-from datetime import datetime, timedelta
+from datetime import datetime
+from playwright.sync_api import sync_playwright
+from orchestrator import run_orchestration
+import logging
 
 app = Flask(__name__)
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-# Simple in-memory cache to track which booking IDs have been requested before
-requested_bookings = set()
-
-def mock_tracking_process(booking_id, is_cached=False):
-    """Mock the tracking process with realistic timing"""
-    if is_cached:
-        # Faster for cached requests (2-4 seconds)
-        time.sleep(random.uniform(2, 4))
-    else:
-        # Slower for fresh requests (8-15 seconds)
-        time.sleep(random.uniform(8, 15))
-    
-    # Mock voyage numbers and dates based on booking ID
-    voyage_mapping = {
-        "SINI25432400": ("YM MANDATE 0096W", "2025-02-28"),
-    }
-    
-    if booking_id in voyage_mapping:
-        voyage_number, arrival_date = voyage_mapping[booking_id]
-    else:
-        # Generate random but consistent data for unknown booking IDs
-        random.seed(booking_id)  # Consistent random based on booking ID
-        voyage_number = f"{random.randint(1, 999):03d}{random.choice(['W', 'E', 'N', 'S'])}"
-        arrival_date = (datetime.now() + timedelta(days=random.randint(5, 30))).strftime("%Y-%m-%d")
-    
-    return voyage_number, arrival_date
+results_cache = {}
 
 @app.route('/health', methods=['GET'])
 def health_check():
@@ -49,29 +28,58 @@ def track_booking():
             return jsonify({"error": "booking_id is required"}), 400
         
         start_time = time.time()
-        
-        # Check if this booking ID has been requested before (simple in-memory cache)
-        used_cache = booking_id in requested_bookings and not force_fresh
-        
-        # Mock the tracking process
-        voyage_number, arrival_date = mock_tracking_process(booking_id, used_cache)
-        
-        # Add to requested bookings set for future cache simulation
-        requested_bookings.add(booking_id)
-        
-        execution_time = time.time() - start_time
-        
-        response = {
+        if (not force_fresh) and booking_id in results_cache:
+            cached = results_cache[booking_id]
+            return jsonify({
+                "success": True,
+                "booking_id": booking_id,
+                "voyage_number": cached["voyage_number"],
+                "arrival_date": cached["arrival_date"],
+                "execution_time": round(time.time() - start_time, 2),
+                "used_cache": True,
+                "timestamp": datetime.now().isoformat()
+            })
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=False, args=[
+                "--no-sandbox","--disable-dev-shm-usage","--disable-setuid-sandbox",
+                "--no-first-run","--disable-blink-features=AutomationControlled"
+            ], timeout=120000)
+            context = browser.new_context(viewport={"width": 1920, "height": 1080})
+            page = context.new_page()
+
+            logger.info(f"api.track: start orchestration for {booking_id}")
+            run_orchestration(page, booking_id, "http://seacargotracking.net")
+
+            # After orchestration, run extraction using page content (simple regex, placeholder here)
+            content = page.inner_text("body")[:10000]
+            import re
+            voyage = None
+            m = re.search(r"[A-Z]{2,}\s+[A-Z]+\s+\d{4}[A-Z]?", content)
+            if m:
+                voyage = m.group(0)
+            date = None
+            d = re.search(r"\d{4}-\d{2}-\d{2}", content)
+            if d:
+                date = d.group(0)
+
+            browser.close()
+
+        if not (voyage and date):
+            logger.info("api.track: extraction_failed")
+            return jsonify({"success": False, "error": "extraction_failed"}), 500
+
+        results_cache[booking_id] = {"voyage_number": voyage, "arrival_date": date}
+
+        return jsonify({
             "success": True,
             "booking_id": booking_id,
-            "voyage_number": voyage_number,
-            "arrival_date": arrival_date,
-            "execution_time": round(execution_time, 2),
-            "used_cache": used_cache,
+            "voyage_number": voyage,
+            "arrival_date": date,
+            "execution_time": round(time.time() - start_time, 2),
+            "used_cache": False,
             "timestamp": datetime.now().isoformat()
-        }
-        
-        return jsonify(response)
+        })
         
     except Exception as e:
         return jsonify({"error": str(e)}), 500

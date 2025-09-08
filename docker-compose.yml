@@ -24,6 +24,7 @@ services:
       - SCREEN_HEIGHT=1080
       - SCREEN_DEPTH=24
       - BROWSER=chrome
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
     
     # Keep container running
     stdin_open: true
