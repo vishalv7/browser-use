@@ -1,0 +1,121 @@
+---
+description: Debugging and testing guide for the AI orchestration system
+---
+# Debugging and Testing Guide
+
+## Log Analysis
+
+### Understanding the Flow
+Watch for these log patterns in `docker logs -f automation_container`:
+
+1. **Orchestration Start**
+   ```
+   INFO:orchestrator:orchestrator.start
+   INFO:atk:atk.goto: now url='http://seacargotracking.net/'
+   ```
+
+2. **LLM Planning**
+   ```
+   INFO:orchestrator:orchestrator.step_plan.request: goal=...
+   INFO:orchestrator:orchestrator.step_plan.response: {"action":"click",...}
+   ```
+
+3. **Action Execution**
+   ```
+   INFO:orchestrator:orchestrator.execute: action=click args={...}
+   INFO:atk:atk.click: by='text' value='HMM' candidates=1 url_before=... url_after=...
+   ```
+
+4. **Step Results**
+   ```
+   INFO:orchestrator:orchestrator.step[N]: url='...' result={'success': True, ...}
+   ```
+
+## Common Issues
+
+### URL Not Changing After Click
+**Symptom**: `url_before` and `url_after` are identical
+**Cause**: Link opens in new tab but we're not following it
+**Solution**: ATK now uses `page.goto(href)` for anchor clicks
+
+### LLM Keeps Repeating Same Action
+**Symptom**: Multiple identical step_plan.response entries
+**Cause**: Action succeeds but doesn't achieve the desired state change
+**Solution**: Check if page content actually changed; may need better goal description
+
+### Element Not Found
+**Symptom**: `candidates=0` in atk.click logs
+**Cause**: Target text/role doesn't match actual page elements
+**Solution**: Check VNC at http://localhost:6080 to see actual page content
+
+### Extraction Failed
+**Symptom**: `api.track: extraction_failed`
+**Cause**: Orchestration completed but no voyage/date found in page content
+**Solution**: Check final page URL; may need to wait longer or click additional elements
+
+## Testing Commands
+
+### Manual API Test
+```bash
+# Health check
+curl http://localhost:5001/health
+
+# Fresh tracking request
+curl -X POST http://localhost:5001/track \
+  -H "Content-Type: application/json" \
+  -d '{"booking_id":"SINI25432400"}'
+
+# Force fresh (bypass cache)
+curl -X POST http://localhost:5001/track \
+  -H "Content-Type: application/json" \
+  -d '{"booking_id":"SINI25432400","force_fresh":true}'
+```
+
+### Visual Debugging
+1. Connect to VNC: http://localhost:6080 (password: secret)
+2. Watch browser automation in real-time
+3. Observe which elements are being clicked
+4. Verify navigation flow matches expectations
+
+### Container Debugging
+```bash
+# View logs
+docker logs -f automation_container
+
+# Access container shell
+docker exec -it automation_container bash
+
+# Test imports
+docker exec automation_container python -c "import atk, orchestrator; print('OK')"
+
+# Check OpenAI key
+docker exec automation_container python -c "import os; print('Key present:', bool(os.getenv('OPENAI_API_KEY')))"
+```
+
+## Performance Monitoring
+
+### Expected Timings
+- LLM API calls: ~2-5 seconds each
+- Page navigation: ~1-3 seconds
+- Total fresh request: ~15-30 seconds
+- Cached request: <1 second
+
+### Log Patterns for Success
+```
+orchestrator.start
+atk.goto: now url='http://seacargotracking.net/'
+atk.click: goto via href='https://www.hmm21.com/...'
+atk.click: url_after='https://www.hmm21.com/...'
+atk.click: by='text' value='Track & Trace' url_after='.../track...'
+atk.fill: by='placeholder' value='Booking' len(text)=12
+atk.click: by='role' value='button:Search'
+orchestrator.end
+```
+
+## Troubleshooting Steps
+
+1. **Check API Health**: Ensure Flask is running
+2. **Verify OpenAI Key**: Confirm environment variable is set
+3. **Watch VNC**: Observe actual browser behavior
+4. **Analyze Logs**: Follow orchestration step-by-step
+5. **Test Extraction**: Verify final page contains expected data

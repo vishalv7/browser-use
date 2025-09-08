@@ -1,0 +1,61 @@
+---
+globs: src/atk.py
+---
+# Action Toolkit (ATK) - Clean Playwright Wrappers
+
+The [src/atk.py](mdc:src/atk.py) file provides a minimal, deterministic interface for web automation.
+
+## Core Functions
+
+### Navigation
+- `goto(page, url, wait_state='domcontentloaded')` - Navigate to URL with wait
+
+### Page Inspection  
+- `query_page(page)` - Returns structured snapshot:
+  - url, title
+  - elements: visible clickable/fillable elements with tag/role/text/placeholder/name/aria-label/id/href
+  - iframes: metadata for embedded frames
+
+### Interaction
+- `click(page, by, value)` - Click using Playwright locators:
+  - by='role': `page.get_by_role(value)` or `page.get_by_role(role, name=name)` for "button:Search"
+  - by='label': `page.get_by_label(value, exact=False)`
+  - by='placeholder': `page.get_by_placeholder(value, exact=False)`
+  - by='text': `page.get_by_text(value, exact=False)`
+  - by='href': `page.locator("a[href*='value']")`
+  - by='css': `page.locator(value)` (fallback)
+
+- `fill(page, by, value, text)` - Fill input using same locator strategy
+  - Tries `locator.fill(text)` first, falls back to `click() + keyboard.type(text)`
+
+### Utilities
+- `wait(page, state, ms)` - Wait for load state and/or timeout
+- `assert_check(page, type, value)` - Verify conditions (url_contains, text_visible)
+
+## Same-Tab Navigation Strategy
+
+All clicks are forced to stay in current tab:
+1. `_force_same_tab()` sets anchor `target="_self"` before clicking
+2. `_nearest_anchor_href()` extracts href from element or nearest anchor
+3. If href available: use `page.goto(href)` instead of `click()` for deterministic navigation
+4. Logs show "goto via href" when this path is taken
+
+## Error Handling
+- All functions return `{"success": bool, ...}` with error details
+- Comprehensive logging for debugging: candidates count, URLs before/after, action details
+- Graceful fallbacks (e.g., click+type when fill fails)
+
+## Usage Pattern
+```python
+# Query current state
+snapshot = atk.query_page(page)
+
+# Navigate via click (forced same-tab)
+result = atk.click(page, 'text', 'HYUNDAI Merchant Marine')
+
+# Fill form field
+result = atk.fill(page, 'placeholder', 'Booking', 'SINI25432400')
+
+# Submit
+result = atk.click(page, 'role', 'button:Search')
+```

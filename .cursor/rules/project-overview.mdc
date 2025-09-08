@@ -1,0 +1,34 @@
+---
+alwaysApply: true
+---
+# AI-Orchestrated Shipping Line Tracker
+
+This project implements a clean, LLM-orchestrated web automation system for tracking shipments on seacargotracking.net using natural language processing.
+
+## Core Architecture
+
+### Main Components
+- [src/api.py](mdc:src/api.py) - Flask API with `/track` endpoint and result caching
+- [src/atk.py](mdc:src/atk.py) - Action Toolkit: clean Playwright wrappers for goto/click/fill/wait/assert
+- [src/orchestrator.py](mdc:src/orchestrator.py) - LLM-driven step-by-step automation planner
+
+### Key Principles
+1. **LLM as Planner**: OpenAI GPT-4o plans each step; Playwright executes
+2. **Same-Tab Navigation**: All clicks forced to current tab (no popups/new windows)
+3. **Playwright-Native**: Uses get_by_role/label/placeholder/text over CSS selectors
+4. **Zero Hardcoding**: No carrier-specific logic; pure AI orchestration
+
+## Expected Flow
+1. LLM plans: "click HMM" → ATK executes via href goto
+2. LLM plans: "click Track & Trace" → ATK clicks in same tab
+3. LLM plans: "fill booking field" → ATK fills via placeholder/label
+4. LLM plans: "click Search" → ATK submits
+5. Extract voyage/date via LLM + regex fallback
+
+## Test Data
+- Booking: `SINI25432400`
+- Expected: voyage `YM MANDATE 0096W`, arrival `2025-02-28`
+
+## Access Points
+- API: http://localhost:5001
+- VNC: http://localhost:6080 (password: secret)

@@ -1,0 +1,78 @@
+---
+globs: src/api.py
+---
+# API Implementation - Flask Integration
+
+The [src/api.py](mdc:src/api.py) file provides the REST API interface and integrates the orchestrator.
+
+## Endpoints
+
+### GET /health
+Returns API health status and timestamp.
+
+### POST /track
+Main tracking endpoint accepting:
+```json
+{
+  "booking_id": "SINI25432400",
+  "force_fresh": false
+}
+```
+
+Returns standardized format:
+```json
+{
+  "success": true,
+  "booking_id": "SINI25432400", 
+  "voyage_number": "YM MANDATE 0096W",
+  "arrival_date": "2025-02-28",
+  "execution_time": 12.3,
+  "used_cache": false,
+  "timestamp": "2025-01-13T10:30:00"
+}
+```
+
+## Implementation Flow
+
+### Caching Strategy
+- Simple in-memory cache: `results_cache[booking_id]`
+- Cache hit: return cached data with `used_cache: true`
+- Cache miss: run orchestration and cache result
+
+### Browser Lifecycle
+```python
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=False, args=[...])
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    
+    run_orchestration(page, booking_id, "http://seacargotracking.net")
+    
+    # Extract results
+    content = page.inner_text("body")[:10000]
+    # ... regex extraction ...
+    
+    browser.close()
+```
+
+### Data Extraction
+After orchestration completes:
+1. Get page content via `page.inner_text("body")`
+2. Regex patterns for voyage and date extraction
+3. Cache successful results
+4. Return standardized JSON response
+
+## Error Handling
+- Missing booking_id: 400 error
+- Orchestration failure: extraction_failed 500 error
+- Browser/network issues: 500 with error details
+
+## Performance Targets
+- Fresh requests: 8-15 seconds (with LLM planning)
+- Cached requests: <1 second
+- Cache provides significant speedup for repeat bookings
+
+## Configuration
+- OpenAI model: `OPENAI_MODEL` env var (default: gpt-4o)
+- API key: `OPENAI_API_KEY` env var (required)
+- Browser args: optimized for container environment
