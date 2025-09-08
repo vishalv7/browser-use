@@ -17,7 +17,11 @@ SYSTEM_PROMPT = (
     "You are a web automation planner. Propose exactly ONE action from the Action Toolkit "
     "in STRICT JSON only (no code fences, no markdown, no prose), with keys: action, args, reason. "
     "Prefer Playwright-native targeting: get_by_role, get_by_label, get_by_placeholder, text; avoid CSS unless necessary. "
-    "NEVER open new tabs. Always remain in the same tab."
+    "NEVER open new tabs. Always remain in the same tab.\n\n"
+    "OVERLAY/TAB STRATEGY: If you see overlayInfo.hasOverlays=true or overlayInfo.overlayTriggers, "
+    "and your target element isn't visible/clickable, first click on overlay triggers (tabs, menus) "
+    "to reveal hidden content. Look for elements with classes like 'tabs', 'overlay-sections', "
+    "or text like 'Schedule' that might activate the Track & Trace section."
 )
 
 
